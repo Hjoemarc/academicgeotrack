@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Advanced Gesture Controller</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0"></script>
+  <style>
+    body { margin: 0; overflow: hidden; background: #050505; font-family: 'Courier New', Courier, monospace; }
+    #video { position: absolute; transform: scaleX(-1); width: 160px; bottom: 20px; right: 20px; border-radius: 10px; border: 1px solid #333; opacity: 0.7; }
+    #canvas { width: 100vw; height: 100vh; }
+    
+    .hud {
+      position: absolute; top: 30px; left: 30px; color: #00ffcc;
+      background: rgba(0, 40, 40, 0.4); padding: 20px; border-left: 4px solid #00ffcc;
+    }
+    .gesture-name { font-size: 2.5rem; font-weight: bold; text-transform: uppercase; margin-top: 5px; }
+    .hint { color: #888; font-size: 0.9rem; margin-top: 10px; }
+  </style>
+</head>
+<body>
+
+  <div class="hud">
+    <div style="font-size: 0.8rem;">CURRENT GESTURE</div>
+    <div id="gesture-display" class="gesture-name">Initializing...</div>
+    <div class="hint">Try: Fist, Open Palm, Victory, Pointing, Thumb Up/Down</div>
+  </div>
+
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+
+  <script type="module">
+    import { GestureRecognizer, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0";
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const gestureDisplay = document.getElementById("gesture-display");
+
+    let gestureRecognizer;
+    let ball = { x: 0, y: 0, size: 40, color: "#00ffcc", glow: 20, label: "" };
+
+    async function setup() {
+      const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm");
+      gestureRecognizer = await GestureRecognizer.createFromOptions(vision, {
+        baseOptions: { 
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task" 
+        },
+        runningMode: "VIDEO"
+      });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      video.onloadeddata = () => predict();
+    }
+
+    function predict() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+
+      if (video.currentTime !== -1) {
+        const results = gestureRecognizer.recognizeForVideo(video, performance.now());
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (results.landmarks.length > 0) {
+          const landmarks = results.landmarks[0];
+          const gesture = results.gestures[0][0].categoryName;
+          
+          // Track the tip of the index finger
+          ball.x = (1 - landmarks[8].x) * canvas.width;
+          ball.y = landmarks[8].y * canvas.height;
+
+          applyGestureEffects(gesture);
+          gestureDisplay.innerText = gesture.replace("_", " ");
+        } else {
+          gestureDisplay.innerText = "No Hand";
+        }
+        drawBall();
+      }
+      requestAnimationFrame(predict);
+    }
+
+    function applyGestureEffects(gesture) {
+      switch(gesture) {
+        case "Closed_Fist":
+          ball.color = "#ff3e3e"; ball.size = 20; ball.glow = 40; break;
+        case "Open_Palm":
+          ball.color = "#34eb77"; ball.size = 60; ball.glow = 20; break;
+        case "Victory":
+          ball.color = "#e234eb"; ball.size = 45; ball.glow = 30; break;
+        case "Pointing_Up":
+          ball.color = "#3498db"; ball.size = 30; ball.glow = 15; break;
+        case "Thumb_Up":
+          ball.color = "#f1c40f"; ball.size = 50; ball.glow = 50; break;
+        case "Thumb_Down":
+          ball.color = "#95a5a6"; ball.size = 50; ball.glow = 10; break;
+        case "ILoveYou": // Pinky, Index, and Thumb up
+          ball.color = "#ff69b4"; ball.size = 55; ball.glow = 60; break;
+        default:
+          ball.color = "#00ffcc"; ball.size = 40; ball.glow = 20;
+      }
+    }
+
+    function drawBall() {
+      ctx.shadowBlur = ball.glow;
+      ctx.shadowColor = ball.color;
+      ctx.fillStyle = ball.color;
+      
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.closePath();
+      
+      // Add a small inner core
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "white";
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.size * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    setup();
+  </script>
+</body>
+</html>
